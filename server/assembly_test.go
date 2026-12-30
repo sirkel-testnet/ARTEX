@@ -64,7 +64,7 @@ func TestAssembleVisibleSkill(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = pg.SetAgentSkillVisibility(ag.ID, orig) })
 
-	// before: skill not visible → no Skill meta-tool
+	// before: skill not visible -> no Skill meta-tool
 	extra, _, cleanup := agent.ToolAugment(context.Background(), "planner")
 	cleanup()
 	if hasSkillTool(extra) {

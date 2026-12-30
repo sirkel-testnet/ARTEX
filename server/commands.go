@@ -41,7 +41,7 @@ func (s *Server) pgToolStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"stats": stats})
 }
 
-// commandTaskFilter parses the ?task= exploration id. Absent or unparsable → nil
+// commandTaskFilter parses the ?task= exploration id. Absent or unparsable -> nil
 // (no filter), matching the list endpoint's long-standing lenient behaviour.
 func commandTaskFilter(v string) *int64 {
 	if v == "" {
@@ -119,7 +119,7 @@ func (s *Server) pgUsageStats(w http.ResponseWriter, r *http.Request) {
 }
 
 // pgLLMTasks returns distinct recorded tasks with counts, for the page's task
-// picker (pick a task → filter the list, then delete its conversations).
+// picker (pick a task -> filter the list, then delete its conversations).
 func (s *Server) pgLLMTasks(w http.ResponseWriter, r *http.Request) {
 	tasks, err := s.m.PG().LLMTasks()
 	if err != nil {
@@ -130,7 +130,7 @@ func (s *Server) pgLLMTasks(w http.ResponseWriter, r *http.Request) {
 }
 
 // pgDeleteLLMRecords removes all LLM records for one exact task_id (the same
-// match the task picker uses). Empty task → 400. Returns rows deleted.
+// match the task picker uses). Empty task -> 400. Returns rows deleted.
 func (s *Server) pgDeleteLLMRecords(w http.ResponseWriter, r *http.Request) {
 	task := strings.TrimSpace(r.URL.Query().Get("task"))
 	if task == "" {

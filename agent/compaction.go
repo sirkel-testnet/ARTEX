@@ -80,17 +80,17 @@ func (c *Compactor) OnPlannerRound(ctx context.Context, ts *db.ExplorationStore)
 		return
 	}
 	if !c.tryStart(ts.ID()) {
-		return // already running, or within cooldown —派生态最终一致，下轮再压
+		return // already running, or within cooldown — derived state eventually consistent, push again next round
 	}
 	go func() {
 		defer c.finish(ts.ID())
 		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.maxDur)
 		defer cancel()
-		// 压缩是裸 provider 调用（compress 里直接 prov.Complete），不经过 agentcore
-		// 的会话循环，所以 ctx 上没有 session id；按 session-id 头做提示缓存/粘性
-		// 路由的网关（opencode zen 缺 x-opencode-session 直接 400）就收不到该头。
-		// 这里补一个按探索稳定的 id：同一探索的所有压缩请求共享它，既能带上头，
-		// 也让 llmrec 能把这次调用的 token 归因回该探索（此前记不到）。
+		// Compression is a bare provider call (prov.Complete directly in compress), bypassing agentcore
+		// of the session loop, so there is no session id on ctx; do prompt caching/stickiness via the session-id header
+		// The routing gateway (opencode zen returns 400 directly if x-opencode-session is missing) will not receive that header.
+		// Add a stable per-exploration id here: all compression requests for the same exploration share it, so it can both carry the header,
+		// Also lets llmrec attribute this call's tokens back to that exploration (previously it couldn't be recorded).
 		bg = transcript.WithSessionID(bg, fmt.Sprintf("exp%d-compactor", ts.ID()))
 		if needMajor {
 			c.major(bg, ts)
@@ -181,14 +181,14 @@ func (c *Compactor) minor(ctx context.Context, ts *db.ExplorationStore) {
 	for _, b := range blocks {
 		c.foldBlock(ctx, ts, g, b, nodeByID, cvers, c.generationFor(b, nil))
 	}
-	// A minor may have pushed the segment count over M → merge in the same run.
+	// A minor may have pushed the segment count over M -> merge in the same run.
 	if ad, e := ts.ActiveDigests(); e == nil && len(ad) >= c.m {
 		c.major(ctx, ts)
 	}
 }
 
 // major re-derives the whole grouping from source over ALL eligible-cold nodes
-// (§5.1 回源重压), then reconciles against the active digests by signature:
+// (§5.1 origin re-fetch pressure), then reconciles against the active digests by signature:
 // unchanged blocks keep their digest (no LLM), stale digests are superseded, and
 // new/changed blocks are compressed afresh. This is where tiered fragments of one
 // direction merge and where "later became connected" blocks unify (§5.2).
@@ -228,7 +228,7 @@ func (c *Compactor) major(ctx context.Context, ts *db.ExplorationStore) {
 		sig := blockSignature(b, cvers)
 		desired[sig] = true
 		if _, ok := bySig[sig]; ok {
-			continue // unchanged → reuse the existing digest, skip LLM (§5.3)
+			continue // unchanged -> reuse the existing digest, skip LLM (§5.3)
 		}
 		toCreate = append(toCreate, b)
 	}
@@ -281,7 +281,7 @@ func (c *Compactor) foldBlock(ctx context.Context, ts *db.ExplorationStore, g *c
 	}
 }
 
-// generationFor computes a digest's重摘代次 (§1): 1 for a fresh fold; for a major
+// generationFor computes a digest's re-extraction generation (§1): 1 for a fresh fold; for a major
 // merge, max(generation) over the active digests that overlap this block's
 // members, +1.
 func (c *Compactor) generationFor(b block, active []*db.Node) int {
@@ -331,7 +331,7 @@ func (c *Compactor) finish(expID int64) {
 // --- helpers: db ↔ coldgraph ---
 
 // loadColdGraph reads the exploration's nodes + edges and builds the cold-graph
-// view plus an id→node index (for summaries/payload during compression).
+// view plus an id->node index (for summaries/payload during compression).
 func loadColdGraph(ts *db.ExplorationStore) (*coldGraph, map[int64]*db.Node, error) {
 	// Compaction must see the WHOLE graph, not the default row caps — pass a very
 	// high limit so the LIMIT clause is effectively unbounded for real task sizes.
@@ -455,14 +455,14 @@ func nodeConfidence(n *db.Node) string {
 // buildCompressionInput renders the connected sub-graph for the §4 prompt:
 // member nodes (summary + id + kind + state + confidence), the internal blood
 // edges among members, and — for a §3.1 shared-parent group — the anchor parents
-// as context ("共同父 #p"), which are NOT members.
+// as context ("Common parent #p"), which are NOT members.
 func buildCompressionInput(g *coldGraph, b block, nodeByID map[int64]*db.Node) string {
 	memberSet := make(map[int64]bool, len(b.Members))
 	for _, m := range b.Members {
 		memberSet[m] = true
 	}
 	var sb strings.Builder
-	sb.WriteString("【成员节点（要压缩的）】：\n")
+	sb.WriteString("[Member nodes (to be compressed)]:\n")
 	for _, m := range b.Members {
 		n := nodeByID[m]
 		kind := "fact"
@@ -485,18 +485,18 @@ func buildCompressionInput(g *coldGraph, b block, nodeByID map[int64]*db.Node) s
 	for _, m := range b.Members {
 		for _, to := range g.children[m] {
 			if memberSet[to] {
-				edgeLines = append(edgeLines, fmt.Sprintf("- #%d 产出/派生→ #%d", m, to))
+				edgeLines = append(edgeLines, fmt.Sprintf("- #%d produced/derived-> #%d", m, to))
 			}
 		}
 	}
 	if len(edgeLines) > 0 {
-		sb.WriteString("\n【成员之间的血缘边（父→子）】：\n")
+		sb.WriteString("\n[Lineage edges between members (parent->child)]:\n")
 		sort.Strings(edgeLines)
 		sb.WriteString(strings.Join(edgeLines, "\n"))
 		sb.WriteByte('\n')
 	}
 	if len(b.Anchors) > 0 {
-		sb.WriteString("\n【共同父 / 上下文锚（不是成员，只用于理解这些结果从哪个意图探出）】：\n")
+		sb.WriteString("\n[Common parent / context anchor (not a member, only for understanding which intent these results were explored from)]:\n")
 		for _, a := range b.Anchors {
 			n := nodeByID[a]
 			state := ""
@@ -530,19 +530,19 @@ func (c *Compactor) compress(ctx context.Context, g *coldGraph, b block, nodeByI
 }
 
 // compressionSystemPrompt is the §4 body prompt.
-const compressionSystemPrompt = `你在压缩一组【彼此关联】的探索节点，产出一段综合结论(body)，供规划者快速掌握"这一片已经探明了什么"。
+const compressionSystemPrompt = `You are compressing a set of [interrelated] exploration nodes to produce a synthesized conclusion (body) so planners can quickly grasp "What has already been explored in this area".
 
-输入是一个连通子图：
-- 节点：每条是一个意图或事实的 summary（一句话），带 id、类型(intent/fact)、state、confidence(若有)。
-- 关系：节点之间的血缘边（A 派生自 B / A 产出 B），说明它们如何串联。
-- 若节点间没有直接血缘边、但同属一个上游意图（会另给出该上游意图作为"共同父 #p"），则按"这个意图（#p）探到了什么"来综合它们——共同父只是上下文锚、不是要压缩的成员。
+Input is a connected subgraph:
+- Nodes: each is a one-sentence summary of an intent or fact, with id, type (intent/fact), state, and confidence (if any).
+- Relations: lineage edges between nodes (A derived from B / A produced B), showing how they connect.
+- If nodes have no direct lineage edge but share an upstream intent (that upstream intent will be given separately as "Common parent #p"), synthesize them under "What this intent (#p) probed"—the common parent is only a context anchor, not a member to compress.
 
-据此写一段 body：
-1. 综合、不罗列：顺着关系把因果串起来（哪个事实催生哪个意图、哪条意图产出了哪个结论），讲成"这一片探索得出了什么"，不要把每条 summary 抄一遍。
-2. 保留区分度：彼此不同的结论分别说清，别揉成一句笼统的话。
-3. 保留证据强度：带 confidence 的结论标出 observed / inferred；inferred 的否定/存疑结论要点明它只是推断、可复核，别写成定论。
-4. 带上 id：每条结论后标注来源节点 id（如"…（#12,#28）"），让规划者能按 id 还原原节点。
-5. 正向陈述、只写输入里有的：不脑补、不引入输入中没有的判断。
-6. 长度随内容自适应：结论少就短，多且互不相同就写够——但整体显著短于所有输入 summary 的总和。
+Based on this, write a body:
+1. Synthesize, don't list: follow the relations to connect causes and effects (which fact led to which intent, which intent produced which conclusion), and present it as "What has been learned from exploring this area"; do not copy each summary.
+2. Preserve distinctions: state different conclusions separately; don't merge them into one vague sentence.
+3. Preserve evidence strength: mark conclusions with confidence as observed / inferred; for inferred negative/uncertain conclusions, make clear that they are only inferences and can be rechecked—don't present them as definitive.
+4. Include ids: after each conclusion, note the source node id (e.g. "...(#12,#28)") so planners can recover the original node by id.
+5. State positively and only what is in the input: don't speculate or introduce judgments not present in the input.
+6. Length adapts to content: short if there are few conclusions; if many and all distinct, write enough—but overall significantly shorter than the sum of all input summaries.
 
-只输出 body 正文本身。`
+Output only the body text itself.`

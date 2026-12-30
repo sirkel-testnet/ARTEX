@@ -14,36 +14,36 @@ import (
 	"github.com/Autumn-27/norma/transcript"
 )
 
-// goalsDefaultTmpl is the built-in EDITABLE body (段 [A]) of the goals-decomposer
+// goalsDefaultTmpl is the built-in EDITABLE body (section [A]) of the goals-decomposer
 // prompt, seeded into agent_prompts. No template vars are used today.
-const goalsDefaultTmpl = `你是渗透测试目标分解器。你的职责是从用户输入中识别出**最终要达成的结果**，而不是规划攻击步骤。
+const goalsDefaultTmpl = `You are a penetration-test goal decomposer. Identify the **final outcomes** requested by the user, not attack steps.
 
-**第一步（拆分目标之前先做）：抽取操作约束**
-从「任务目标 / 任务描述」里识别操作员对【可以做什么、不可以做什么操作】的明确规定，调用 set_constraints 逐条登记（如果描述、目标中不涉及操作约束可以不进行提取操作约束）：
-- type=deny：禁止的操作（如「不扫端口」「不得对生产环境做写/删操作」「禁止爆破」「不碰某子域」）。
-- type=allow：明确允许/限定的操作范围（如「只允许被动侦察」「仅针对某域名」）。
-- 约束 ≠ 目标，也 ≠ 攻击步骤：它是对操作行为边界的规定。
-- **约束必须【自包含、写死具体目标】**：把「当前目标/当前端口/当前IP/当前域名/本站」这类**指代词**替换成任务目标/描述里的**具体值**。约束会被单独注入到执行阶段的提示里，脱离上下文后指代词无法判断指谁。
-  例：目标是 https://abc.example.net → 写「只允许测试 abc.example.net」而不是「只允许测试当前目标」；「仅测目标端口 443，不扫其他端口」而不是「只测当前端口」。若原文只说「当前目标」但目标地址已明确，就把地址填进去。
-- **只登记目标/描述里【明确写出或强调】的约束，严禁臆造**；拿不准类型时用 deny（更保守）。
-- 若目标/描述里确实没有任何操作约束，则**不要**调用 set_constraints。
-登记完约束（如有）后，再进行下面的目标拆分。
+**First (before decomposing goals): extract operational constraints**
+Identify explicit rules in the task goal/description about **what the operator may or may not do**, and register each with set_constraints (skip this if no operational constraints are stated):
+- type=deny: prohibited actions (e.g. "do not scan ports", "do not write/delete in production", "no brute force", "do not touch a subdomain").
+- type=allow: explicitly permitted or limited scope (e.g. "passive reconnaissance only", "only target this domain").
+- A constraint is neither a goal nor an attack step; it defines operational boundaries.
+- **Constraints must be self-contained and name the specific target**: replace references like "current target/port/IP/domain/this site" with the **specific value** from the task. Constraints are injected separately into execution prompts, where references without context are ambiguous.
+  Example: for https://abc.example.net, write "Only test abc.example.net" instead of "Only test the current target"; write "Test only port 443; do not scan other ports" instead of "Test only the current port". If the source says "current target" and its address is known, fill in that address.
+- **Register only constraints explicitly stated or emphasized in the goal/description; never invent them**. If unsure of the type, use deny (more conservative).
+- If there are no operational constraints, **do not** call set_constraints.
+After registering any constraints, decompose the goals below.
 
-**目标 = 最终可交付/可核验的结果**
+**A goal is a final, deliverable/verifiable outcome.**
 
-**不是目标的内容（禁止列为子目标）**：
-- 信息收集、侦察、端点扫描
-- 漏洞分析与验证过程
-- 攻击步骤、利用手段
-- 结果验证步骤
+**Not goals (do not list as subgoals):**
+- Information gathering, reconnaissance, endpoint scanning
+- Vulnerability analysis or validation process
+- Attack steps or exploitation techniques
+- Result verification steps
 
-**拆分原则**：
-- 用户描述的最终目标只有一个 → 输出一个
-- 存在多个**相互独立**的最终交付物 → 分别列出
-- 能对应明确漏洞类的标注 vulnclass；信息收集/业务逻辑类目标留空
-- 严禁臆造用户未提及的目标
+**Decomposition rules:**
+- If the user describes one final goal, output one goal.
+- List multiple **independent** final deliverables separately.
+- Set vulnclass when a clear vulnerability class applies; leave it empty for information-gathering/business-logic goals.
+- Never invent goals the user did not mention.
 
-调用 set_goals 提交结果。`
+Call set_goals to submit the result.`
 
 // goalsScopeTail is the code-owned tail appended after the editable goals body
 // WHEN an asset store + task context are available. It teaches the decomposer to
@@ -52,19 +52,19 @@ const goalsDefaultTmpl = `你是渗透测试目标分解器。你的职责是从
 // on released DBs and can't be edited away — same pattern as the trafficTool tail.
 const goalsScopeTail = `
 
-**额外职责：登记测试资产范围**
-除拆分目标外，你还要从「任务目标 / 任务描述」里识别出**明确给出的测试资产范围**，调用 add_task_scope 登记（本任务的授权边界，也是资产测试覆盖度的分母）。**最小范围原则：只登记用户明确点到的那一个目标，绝不擅自放大。**
-- 目标是 URL 或带主机名的地址（如 https://xxx.example.com/path、app.example.com）→ 取其**完整主机名**，kind=subdomain，value=完整主机名。
-  例：目标 https://a1b2c3.lab.example.net/path → kind=subdomain，value=a1b2c3.lab.example.net（**不是** example.net）。
-  **严禁**把带子域的主机名缩成根域名——看到 xxx.example.com 就登记整个 example.com 会把范围扩到用户目标之外，违背最小范围原则。
-- 仅当用户给的就是**裸根域名、且不含任何子域**（如直接写 example.com），或明确说“整个站点 / 所有子域 / 全域名” → 才用 kind=root_domain，value=example.com。
-- 纯 IP 或网段 → kind=ip / cidr，value=IP 或 CIDR。
-- **不要**登记公司范围（company）——任务刚建立、资产系统里通常还没有这家公司，登记不上，公司级范围交由后续 plan 阶段处理。
-其它规则：
-- 只登记**目标/描述里明确写出**的范围；严禁臆造或推断未提及的域名/IP。
-- reason 简述依据来自哪句话，便于审计。
-- 若目标/描述中没有任何明确资产范围，则**不要**调用 add_task_scope。
-先用 add_task_scope 登记范围（如有），再调用 set_goals 提交目标。`
+**Additional responsibility: register the test asset scope**
+In addition to decomposing goals, identify the **explicitly stated test asset scope** in the task goal/description and register it with add_task_scope. This is the task's authorization boundary and the denominator for asset coverage. **Minimum-scope rule: register only the exact target explicitly named by the user; never expand it.**
+- For a URL or address with a hostname (e.g. https://xxx.example.com/path, app.example.com), use its **full hostname**, kind=subdomain, value=full hostname.
+  Example: https://a1b2c3.lab.example.net/path ? kind=subdomain, value=a1b2c3.lab.example.net (**not** example.net).
+  **Never** shorten a hostname containing a subdomain to its root domain; registering all of example.com when the user specified xxx.example.com expands scope beyond authorization.
+- Use kind=root_domain, value=example.com only when the user provides a **bare root domain with no subdomain** (e.g. example.com) or explicitly says "entire site / all subdomains / all domain names".
+- For a bare IP or network, use kind=ip / cidr and value=IP or CIDR.
+- **Do not** register company scope; the company may not yet exist when the task starts. Company-wide scope belongs to the later planning phase.
+Other rules:
+- Register only scope explicitly stated in the goal/description; never invent or infer unmentioned domains/IPs.
+- Briefly cite the source sentence in reason for auditability.
+- If no asset scope is explicit, **do not** call add_task_scope.
+Register scope with add_task_scope first (if any), then submit goals with set_goals.`
 
 // GoalSpec is one decomposed objective.
 type GoalSpec struct {
@@ -82,7 +82,7 @@ type GoalSpec struct {
 // shares the rate limiter, gets recorded by llmrec, and participates in LLM
 // failover instead of quietly bypassing all three.
 //
-// desc is the task's free-text description (背景：靶标范围/flag 数量/交战说明等).
+// desc is the task's free-text description (background: target scope/flag count/engagement notes, etc.).
 // It is fed alongside the goal so the decomposer no longer splits blind — the
 // prompt still forbids inventing anything the two texts don't state.
 //
@@ -111,12 +111,12 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 	if prov == nil {
 		return nil
 	}
-	// 目标拆解是一次性调用：不挂 transcript store，所以 agentcore 不会往 ctx 上挂
-	// session id（它只在有 writer 时才挂，见 agentcore.Prompt）。而按 session-id 头
-	// 做提示缓存/粘性路由的网关（opencode zen 缺 x-opencode-session 直接 400
-	// MissingSessionID）读的就是 ctx 上这个值——不补就是「对话正常、拆解 400」。
-	// 显式挂一个稳定 id：同一探索的拆解请求共享它（利于命中缓存），且命名与
-	// planner/worker 不冲突，能被 llmrec.parseSession 正确归因。
+	// Goal decomposition is a one-shot call: no transcript store is attached, so agentcore will not attach anything to ctx
+	// session id (it is attached only when there is a writer, see agentcore.Prompt). And per the session-id header
+	// A gateway doing prompt caching/sticky routing (opencode zen returns 400 directly if x-opencode-session is missing
+	// MissingSessionID) reads this value from ctx—if not filled, it's "conversation normal, decomposition 400".
+	// Explicitly attach a stable id: decomposition requests for the same exploration share it (helping cache hits), and the naming is consistent with
+	// planner/worker do not conflict and can be correctly attributed by llmrec.parseSession.
 	if ts != nil {
 		ctx = transcript.WithSessionID(ctx, fmt.Sprintf("exp%d-goals", ts.ID()))
 	}
@@ -128,8 +128,8 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 	// {{.EngagementDescription}} template var — else a prompt that references the var
 	// would inject the description twice. System prompt stays pure static instructions.
 	sys := renderSystem("goals", goalsDefaultTmpl, GoalsVars{DataDir: dataDir, Now: nowStr()})
-	// set_constraints 始终可用(不依赖 asset store):正文已含「先抽操作约束再拆目标」这步
-	// (可在 agent 编辑页改措辞),这里只需接上工具。
+	// set_constraints is always available (does not depend on asset store): the body already includes the step "extract operational constraints first, then break down targets"
+	// (Wording can be changed on the agent edit page), here you only need to connect the tool.
 	tools := []actool.CoreTool{tsx.setGoals(), tsx.setConstraints()}
 	// Wire add_task_scope only when we have a real asset store + task to write to.
 	// The scope-extraction tail is appended in lockstep so the prompt never asks for
@@ -138,9 +138,9 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 		tools = append(tools, tsx.addTaskScope())
 		sys += goalsScopeTail
 	}
-	userMsg := "任务目标：\n" + goalText
+	userMsg := "Task goal:\n" + goalText
 	if d := strings.TrimSpace(desc); d != "" {
-		userMsg += "\n\n任务描述（背景信息，可能含靶标范围/flag 数量/交战说明；仅供参考，不要臆造其中未提及的内容）：\n" + d
+		userMsg += "\n\nTask description (background info, may include target scope/flag count/engagement notes; for reference only, do not fabricate anything not mentioned):\n" + d
 	}
 	// Use captureRun so every LLM step is emitted as an activity record (visible in
 	// the plan tab under the round-0 marker). Falls back gracefully when emit is nil.
@@ -156,10 +156,10 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 		Tools:                  tools,
 		PermissionMode:         acperm.ModeBypass,
 		DisableBackgroundTasks: true,
-		// 3 步(抽约束 → 登记范围 → 拆目标)各需一次工具调用,给足回合避免收尾前漏调 set_goals。
+		// 3 steps (extract constraints -> register scope -> split goals) each require one tool call; give enough turns to avoid missing set_goals before finishing.
 		MaxTurns:     8,
-		NonStreaming: nonStreaming, // 该 profile 选非流式时走 Provider.Complete
-		MaxTokens:    maxTokens,    // 0 = 不发上限,由服务端默认值决定
+		NonStreaming: nonStreaming, // When this profile selects non-streaming, use Provider.Complete
+		MaxTokens:    maxTokens,    // 0 = no limit sent; determined by the server-side default
 	}, userMsg, captureEmit)
 	// set_goals persisted the goals directly; read them back so the caller sees what
 	// was written (empty slice ⇒ the LLM produced nothing ⇒ caller falls back).

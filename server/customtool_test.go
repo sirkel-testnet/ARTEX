@@ -13,9 +13,9 @@ import (
 )
 
 func TestRenderTemplateCommand(t *testing.T) {
-	// command: string params shell-quoted; array → JSON (also quoted).
+	// command: string params shell-quoted; array -> JSON (also quoted).
 	got := renderTemplate("nmap -p {ports} {target}", map[string]any{
-		"target": "10.0.0.1; rm -rf /", // injection attempt → must be single-quoted
+		"target": "10.0.0.1; rm -rf /", // injection attempt -> must be single-quoted
 		"ports":  []any{80.0, 443.0},
 	}, shellQuote)
 	if !strings.Contains(got, `'10.0.0.1; rm -rf /'`) {
@@ -45,9 +45,9 @@ func TestScalarStr(t *testing.T) {
 	}{
 		{"hi", "hi", true},
 		{true, "true", true},
-		{float64(80), "80", true},   // integer-valued float → no decimal
+		{float64(80), "80", true},   // integer-valued float -> no decimal
 		{float64(1.5), "1.5", true}, // real float
-		{[]any{1, 2}, "", false},    // array → not scalar
+		{[]any{1, 2}, "", false},    // array -> not scalar
 		{map[string]any{}, "", false},
 	}
 	for _, c := range cases {
@@ -59,13 +59,13 @@ func TestScalarStr(t *testing.T) {
 }
 
 func TestEnsureSchema(t *testing.T) {
-	// empty → thin {args:string}
+	// empty -> thin {args:string}
 	m := ensureSchema(nil)
 	props, _ := m["properties"].(map[string]any)
 	if _, ok := props["args"]; !ok {
 		t.Fatalf("empty schema should default to args: %v", m)
 	}
-	// non-empty → passthrough
+	// non-empty -> passthrough
 	raw := json.RawMessage(`{"type":"object","properties":{"target":{"type":"string"}}}`)
 	m2 := ensureSchema(raw)
 	p2, _ := m2["properties"].(map[string]any)
@@ -109,7 +109,7 @@ print("port=" + str(a["port"]))
 
 // TestRunHTTPTool functionally exercises the http executor against a local server:
 // method/url/header/body templates are rendered from params, the request is sent,
-// and the response status+body are returned. No recording proxy → s.m untouched.
+// and the response status+body are returned. No recording proxy -> s.m untouched.
 func TestRunHTTPTool(t *testing.T) {
 	var gotMethod, gotAuth, gotBody string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -36,8 +36,8 @@ type Config struct {
 // Linux, …) regardless of the working directory it is launched from.
 //
 // When launched via `go run`, the binary is throwaway: it sits either in a temp
-// build dir (cache miss → fresh link) OR straight inside the Go build cache
-// (cache hit → run from $GOCACHE/.../...-d). We detect both and fall back to the
+// build dir (cache miss -> fresh link) OR straight inside the Go build cache
+// (cache hit -> run from $GOCACHE/.../...-d). We detect both and fall back to the
 // current working directory so dev artifacts (data/, transcripts) and config
 // resolve against the project dir, not the throwaway binary's location.
 func BaseDir() string {
@@ -47,7 +47,7 @@ func BaseDir() string {
 	}
 	dir := filepath.Dir(exe)
 	if isGoRunDir(dir) {
-		return "." // throwaway `go run` binary → use CWD
+		return "." // throwaway `go run` binary -> use CWD
 	}
 	return dir
 }
@@ -136,16 +136,16 @@ func SkillDir() string {
 // DSN came from (for startup logging).
 func PostgresDSN() (dsn, source string, err error) {
 	if v := strings.TrimSpace(os.Getenv("ARTEX_PG_DSN")); v != "" {
-		return v, "环境变量 ARTEX_PG_DSN", nil
+		return v, "Environment variable ARTEX_PG_DSN", nil
 	}
 	db := Load().Database
 	if d := strings.TrimSpace(db.DSN); d != "" {
-		return d, "配置文件 " + Path() + " (database.dsn)", nil
+		return d, "Config file " + Path() + " (database.dsn)", nil
 	}
 	if db.Host != "" || db.DBName != "" || db.User != "" {
-		return db.buildDSN(), "配置文件 " + Path() + " (database 字段)", nil
+		return db.buildDSN(), "Config file " + Path() + " (database field)", nil
 	}
-	return "", "", fmt.Errorf("未找到数据库配置：环境变量 ARTEX_PG_DSN 未设置，且配置文件 %s 未提供 database（dsn 或 host/user/dbname）。请创建该配置文件或设置环境变量后重试", Path())
+	return "", "", fmt.Errorf("Database configuration not found: environment variable ARTEX_PG_DSN is not set, and config file %s does not provide database (dsn or host/user/dbname). Please create that config file or set the environment variable and retry", Path())
 }
 
 func (d Database) buildDSN() string {

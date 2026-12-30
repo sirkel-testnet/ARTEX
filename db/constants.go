@@ -20,12 +20,12 @@ const (
 )
 
 // StateOrigin marks the task root fact (KindFact) seeded at task creation — the
-// exploration graph's origin. Every intent traces back to it, so "an intent must
+// exploration graph's origin. Every intent traces back to it, so \"an intent must
 // connect to a fact" holds uniformly from the very first intent. Worker-produced
 // facts use state 'confirmed', so this never collides.
 const StateOrigin = "origin"
 
-// StateIntentDeleted marks an intent the user假删除(soft delete): it drops out of
+// StateIntentDeleted marks an intent the user soft-deleted (soft delete): it drops out of
 // the frontier and graph_overview like other terminal states, but keeps its node
 // and full lineage. The delete reason lives in exploration_nodes.delete_reason.
 const StateIntentDeleted = "deleted"

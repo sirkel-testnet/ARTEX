@@ -72,7 +72,7 @@ func TestProfileMaxTokensRoundTrip(t *testing.T) {
 	}
 }
 
-// A profile saved without touching the new fields must read back as "no cap,
+// A profile saved without touching the new fields must read back as \"no cap,
 // classic field name" — the pre-feature behaviour old rows also get.
 func TestProfileMaxTokensDefaults(t *testing.T) {
 	d, err := Open(testDSN(t))

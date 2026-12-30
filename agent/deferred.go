@@ -22,7 +22,7 @@ func deferredSystem(sysText string, def DeferredInfo) (system []string, boundary
 		return []string{sysText}, 0
 	}
 	system = []string{sysText, block}
-	boundary = len(system) // b >= len → whole system prompt cached (SDK guard)
+	boundary = len(system) // b >= len -> whole system prompt cached (SDK guard)
 	return system, boundary
 }
 
